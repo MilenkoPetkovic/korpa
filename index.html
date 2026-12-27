@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="sr-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pametna korpa</title>
+<meta name="description" content="Unesi spisak za kupovinu i vidi gde je najjeftinije u tvojoj okolini.">
+<meta name="theme-color" content="#ffd500">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Korpa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Pametna korpa</h1><button id="install" hidden>Sačuvaj kao aplikaciju</button><p id="stamp" role="status">Učitavam cene…</p></header>
+
+<main>
+  <section id="place" hidden>
+    <h2>Odakle krećeš?</h2>
+    <button id="locate" class="main">Koristi moju lokaciju</button>
+    <p class="hint" id="placeHint">Ili dodirni mapu na mestu odakle krećeš.</p>
+    <div id="map" aria-label="Mapa prodavnica"></div>
+    <label class="slide" for="radius"><span>Koliko daleko ideš</span><output id="radiusOut" for="radius"></output></label>
+    <input id="radius" type="range" min="1" max="30" step="1">
+    <h3 id="chainsTitle"></h3>
+    <p class="hint" id="chainsHint" hidden>Dodirni lanac u koji ne želiš da ideš.</p>
+    <div id="chains" class="chips"></div>
+  </section>
+
+  <section id="list" hidden>
+    <h2>Šta kupuješ?</h2>
+    <button id="add" class="field" aria-haspopup="dialog"><span>Dodaj proizvod, npr. mleko</span><b aria-hidden="true">▾</b></button>
+    <ul id="items"></ul>
+    <div id="empty" class="empty">
+      <p>Spisak je prazan. Dodaj prvi proizvod ili probaj sa gotovim primerom.</p>
+      <button id="sample" class="quiet">Ubaci primer spiska</button>
+    </div>
+    <div id="listEnd" hidden>
+      <button id="toPlans" class="main">Uporedi prodavnice</button>
+      <button id="clear" class="quiet">Obriši spisak</button>
+    </div>
+  </section>
+
+  <section id="plans" hidden>
+    <h2>Gde da kupiš?</h2>
+    <div id="baskets" class="baskets" role="radiogroup" aria-label="Korpa"></div>
+    <p class="hint" id="basketHint"></p>
+    <div id="result"></div>
+    <details id="settings">
+      <summary>Kako računamo put i vreme</summary>
+      <label for="fuelPerKm">Gorivo, dinara po kilometru</label><input id="fuelPerKm" type="number" inputmode="decimal" min="0" max="200">
+      <label for="hourValue">Koliko ti vredi sat vremena, u dinarima</label><input id="hourValue" type="number" inputmode="decimal" min="0" max="20000">
+      <label for="minutesPerStop">Minuta u svakoj prodavnici</label><input id="minutesPerStop" type="number" inputmode="decimal" min="0" max="120">
+      <p class="hint">Kilometri i minuti su procena. Tačan put vidiš kad otvoriš mapu.</p>
+    </details>
+  </section>
+</main>
+
+<nav aria-label="Koraci">
+  <button data-tab="place">Lokacija</button>
+  <button data-tab="list">Spisak<span id="count"></span></button>
+  <button data-tab="plans">Planovi</button>
+</nav>
+
+<dialog id="picker" aria-label="Dodaj proizvod">
+  <div class="pickTop">
+    <div class="pickBar">
+      <input id="query" type="search" placeholder="Upiši proizvod, npr. mleko" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Upiši proizvod">
+      <button id="closePicker" class="quiet">Gotovo</button>
+    </div>
+    <button id="backToCats" class="crumb" hidden></button>
+  </div>
+  <div id="options"></div>
+</dialog>
+
+<dialog id="installHelp" aria-labelledby="installTitle">
+  <h2 id="installTitle">Sačuvaj kao aplikaciju</h2>
+  <ul id="installSteps"></ul>
+  <button id="closeInstall" class="main">U redu</button>
+</dialog>
+
+<footer>
+  <p>Cene: cenovnici trgovaca sa <a href="https://data.gov.rs/sr/datasets/?q=%D0%A6%D0%B5%D0%BD%D0%BE%D0%B2%D0%BD%D0%B8%D1%86%D0%B8%20%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%B0">Portala otvorenih podataka</a>, preuzeti <span id="sourceDate"></span> Podaci su filtrirani i upareni za ovu aplikaciju. Cena u prodavnici može da bude drugačija, a svaka prodavnica nema svaki proizvod.</p>
+  <p>Prodavnice: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Open Database License. Lokaciju i spisak čuvamo samo na tvom uređaju.</p>
+</footer>
+<script>
+// Old syntax on purpose: this must run where the app itself cannot.
+(function () {
+  function old() {
+    if (!window.korpaReady) document.getElementById('stamp').textContent = 'Aplikacija ne može da se pokrene. Ažuriraj telefon ili probaj drugi pregledač.';
+  }
+  window.addEventListener('error', old);
+  if (!document.createElement('dialog').showModal) old();
+})();
+</script>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
