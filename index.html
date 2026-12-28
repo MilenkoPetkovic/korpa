@@ -25,6 +25,8 @@
     <div id="map" aria-label="Mapa prodavnica"></div>
     <label class="slide" for="radius"><span>Koliko daleko ideš</span><output id="radiusOut" for="radius"></output></label>
     <input id="radius" type="range" min="1" max="30" step="1">
+    <label class="check"><input id="large" type="checkbox"><span>Samo veći marketi</span></label>
+    <label class="check"><input id="parking" type="checkbox"><span>Samo sa parkingom u blizini<small>Parking ne mora da pripada prodavnici.</small></span></label>
     <h3 id="chainsTitle"></h3>
     <p class="hint" id="chainsHint" hidden>Dodirni lanac u koji ne želiš da ideš.</p>
     <div id="chains" class="chips"></div>
@@ -52,8 +54,8 @@
     <details id="settings">
       <summary>Kako računamo put i vreme</summary>
       <label for="fuelPerKm">Gorivo, dinara po kilometru</label><input id="fuelPerKm" type="number" inputmode="decimal" min="0" max="200">
-      <label for="hourValue">Koliko ti vredi sat vremena, u dinarima</label><input id="hourValue" type="number" inputmode="decimal" min="0" max="20000">
-      <label for="minutesPerStop">Minuta u svakoj prodavnici</label><input id="minutesPerStop" type="number" inputmode="decimal" min="0" max="120">
+      <label for="minutesPerStop">Minuta u svakoj prodavnici, najmanje 25</label><input id="minutesPerStop" type="number" inputmode="numeric" min="25" max="120">
+      <p class="hint">Najbolji odnos je put koji je najbliži i najjeftinijem i najbržem. Cena i vreme vrede isto.</p>
       <p class="hint">Kilometri i minuti su procena. Tačan put vidiš kad otvoriš mapu.</p>
     </details>
   </section>

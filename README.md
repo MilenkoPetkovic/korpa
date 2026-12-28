@@ -18,6 +18,7 @@ Nalog nije potreban. Lokacija i spisak ostaju na tvom uređaju. Kad otvoriš rut
 
 - Cene važe za datum koji piše na vrhu aplikacije. Cena u prodavnici može da bude drugačija, a svaka prodavnica nema svaki proizvod.
 - Kilometri i minuti su procena. Planovi ne uzimaju u obzir radno vreme.
+- Filteri za veće markete i parking zavise od podataka na OpenStreetMap-u. Parking u blizini ne mora da pripada prodavnici.
 - Neke prodavnice nedostaju ili su u međuvremenu zatvorene.
 - Aplikacija nije povezana ni sa jednim trgovinskim lancem.
 

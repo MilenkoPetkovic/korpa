@@ -1,4 +1,4 @@
-import { appleLink, DEFAULTS, googleLink, kmBetween, planTrips, priceTable, quote } from './planner.js';
+import { appleLink, DEFAULTS, googleLink, kmBetween, MIN_MINUTES, planTrips, priceTable } from './planner.js';
 import { find, makeIndex } from './search.js';
 
 const $ = id => document.getElementById(id);
@@ -9,8 +9,10 @@ const SAMPLE = [['mleko', 2], ['jogurt', 1], ['jaja', 1], ['hleb', 2], ['krompir
 let catalog, index, shops, byKey;
 const tables = new Map();
 // items: {any: generic id, qty} or {key: product key, name, qty}
-const state = { tab: 'place', home: null, radius: 10, off: [], items: [], basket: 'cheapest', settings: {} };
+const state = { tab: 'place', home: null, radius: 10, large: false, parking: false, off: [], items: [], basket: 'cheapest', settings: {} };
 try { Object.assign(state, JSON.parse(localStorage.getItem('korpa') ?? '{}')); } catch { /* start fresh */ }
+delete state.settings.hourValue;  // from older versions
+if (state.settings.minutesPerStop < MIN_MINUTES) delete state.settings.minutesPerStop;
 const save = () => { try { localStorage.setItem('korpa', JSON.stringify(state)); } catch { /* private mode */ } };
 
 // Names come from data files, so everything goes in as text.
@@ -35,7 +37,8 @@ function count(n, one, few, many) {  // 1 lanac, 2 lanca, 5 lanaca
 const listOf = id => catalog.lists.find(l => l.id === id);
 
 /* Shops and prices nearby */
-const inRange = () => state.home ? shops.filter(s => kmBetween(state.home, s.at) <= state.radius) : [];
+const fits = s => (!state.large || s.large) && (!state.parking || s.parking);
+const inRange = () => state.home ? shops.filter(s => fits(s) && kmBetween(state.home, s.at) <= state.radius) : [];
 const nearby = () => inRange().filter(s => !state.off.includes(s.list));
 const nearLists = () => [...new Set(nearby().map(s => s.list))];
 
@@ -51,9 +54,10 @@ const nearTables = () => nearLists().map(l => tables.get(l)).filter(Boolean);
 function fullItem(it) {
   if (it.any) {
     const g = catalog.generics.find(g => g.id === it.any);
-    return g && { ...it, name: g.name, members: g.p };
+    return g && { ...it, name: g.name, members: g.p, packs: g.packs, kg: !!g.kg };
   }
-  return byKey.has(it.key) ? { ...it, product: byKey.get(it.key) } : null;
+  const product = byKey.get(it.key);
+  return product === undefined ? null : { ...it, product, kg: !!catalog.products[product][4] };
 }
 
 /* Location */
@@ -83,10 +87,13 @@ function setHome(home) {
 function drawPlace() {
   $('radius').value = state.radius;
   $('radiusOut').textContent = `${state.radius} km`;
+  $('large').checked = state.large;
+  $('parking').checked = state.parking;
   const all = inRange(), per = new Map();
   for (const s of all) per.set(s.list, (per.get(s.list) ?? 0) + 1);
   $('chainsTitle').textContent = !state.home ? '' : all.length
     ? `${count(all.length, 'prodavnica', 'prodavnice', 'prodavnica')} u krugu od ${state.radius} km`
+    : state.large || state.parking ? `Nema takvih prodavnica u krugu od ${state.radius} km. Isključi filter ili povećaj krug.`
     : `Nema prodavnica u krugu od ${state.radius} km. Povećaj krug ili izaberi drugo mesto.`;
   $('chainsHint').hidden = !all.length;
   $('chains').replaceChildren(...[...per].sort((a, b) => b[1] - a[1]).map(([id, n]) => el('button', {
@@ -114,18 +121,39 @@ $('locate').onclick = () => {
 $('radius').oninput = e => { $('radiusOut').textContent = `${e.target.value} km`; };
 $('radius').onchange = e => { state.radius = Number(e.target.value); save(); drawPlace(); refresh(); };
 
+for (const id of ['large', 'parking']) $(id).onchange = e => { state[id] = e.target.checked; save(); drawPlace(); refresh(); };
+
 /* Shopping list */
-function change(item, by) {
-  item.qty += by;
-  if (item.qty < 1) state.items = state.items.filter(x => x !== item);
+const amount = x => x.toLocaleString('sr-Latn-RS', { useGrouping: false });
+// Products sold by the kilogram go in steps of half a kilo, the rest in whole pieces.
+function setQty(item, value, kg) {
+  const step = kg ? 0.5 : 1;
+  item.qty = value > 0 ? Math.min(999, Math.max(step, Math.round(value / step) * step)) : 1;
   save(); refresh();
 }
+function remove(item) {
+  state.items = state.items.filter(x => x !== item);
+  save(); refresh();
+}
+function bin() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
+  s.append(p);
+  return s;
+}
 
+// Cheapest price of one unit; packs count at their price per kilogram.
+const perUnit = (g, t) => Math.min(...(g.p ?? g.members).map(i => (t.get(i)?.now ?? Infinity) * 1000 / (g.packs?.[i] ?? 1000)));
+const meanUnit = (g, t) => {
+  const all = (g.p ?? g.members).filter(i => t.has(i)).map(i => t.get(i).now * 1000 / (g.packs?.[i] ?? 1000));
+  return all.length ? all.reduce((a, b) => a + b, 0) / all.length : null;
+};
 function genericNote(g) {
-  const here = nearTables().map(t => quote({ members: g.p ?? g.members }, t, 'average')).filter(Boolean);
-  if (!here.length) return state.home ? 'nema u blizini' : 'bilo koji brend';
-  const low = Math.min(...nearTables().map(t => quote({ members: g.p ?? g.members }, t, 'cheapest')?.price ?? Infinity));
-  return `od ${din(low)}, prosek ${din(here.reduce((s, q) => s + q.price, 0) / here.length)}`;
+  const means = nearTables().map(t => meanUnit(g, t)).filter(x => x !== null);
+  if (!means.length) return state.home ? 'nema u blizini' : 'bilo koji brend';
+  const low = Math.min(...nearTables().map(t => perUnit(g, t)));
+  return `od ${din(low)}, prosek ${din(means.reduce((a, b) => a + b, 0) / means.length)}`;
 }
 
 function drawList() {
@@ -136,10 +164,16 @@ function drawList() {
       : low < Infinity ? `od ${din(low)}` : state.home ? 'nema u blizini' : '';
     const name = f?.name ?? it.name;
     return el('li', {}, el('div', {}, name, el('small', {}, note)),
+      el('button', { className: 'bin', 'aria-label': `Ukloni: ${name}`, onclick: () => remove(it) }, bin()),
       el('div', { className: 'qty' },
-        el('button', { 'aria-label': `Manje: ${name}`, onclick: () => change(it, -1) }, '−'),
-        el('output', {}, String(it.qty)),
-        el('button', { 'aria-label': `Više: ${name}`, onclick: () => change(it, 1) }, '+')));
+        el('button', { 'aria-label': `Manje: ${name}`, disabled: it.qty <= (f?.kg ? 0.5 : 1), onclick: () => setQty(it, it.qty - (f?.kg ? 0.5 : 1), f?.kg) }, '−'),
+        el('input', { type: 'text', inputMode: f?.kg ? 'decimal' : 'numeric', value: amount(it.qty), autocomplete: 'off', 'aria-label': `Količina: ${name}`,
+          onfocus: e => e.target.select(),
+          onclick: e => setTimeout(() => e.target.select(), 30),  // Safari moves the cursor after the tap
+          onkeydown: e => { if (e.key === 'Enter') e.target.blur(); },
+          onchange: e => setQty(it, parseFloat(e.target.value.replace(',', '.')), f?.kg) }),
+        f?.kg && el('span', {}, 'kg'),
+        el('button', { 'aria-label': `Više: ${name}`, onclick: () => setQty(it, it.qty + (f?.kg ? 0.5 : 1), f?.kg) }, '+')));
   }));
   $('empty').hidden = state.items.length > 0;
   $('listEnd').hidden = !state.items.length;
@@ -171,7 +205,7 @@ function drawOptions(keep) {
       el('button', { className: 'opt', onclick() { cat = Number(id); limit = 40; drawOptions(); } }, name, el('b', { 'aria-hidden': 'true' }, '›'))));
   } else {
     const found = find(index, q, cat, reach);
-    const mark = it => it ? `${it.qty} na spisku` : 'Dodaj';
+    const mark = it => it ? `${amount(it.qty)} na spisku` : 'Dodaj';
     const parts = [];
     if (found.generics.length) parts.push(el('h3', {}, 'Bilo koji brend'), ...found.generics.map(g => {
       const mine = x => x.any === g.id;
@@ -250,6 +284,7 @@ function card({ trip, names }, one) {
 function stop({ shop, lines }, i) {
   const list = listOf(shop.list), away = kmBetween(state.home, shop.at).toLocaleString('sr-Latn-RS', { maximumFractionDigits: 1 });
   const notes = [shop.address, `${away} km vazdušno`, shop.hours].filter(Boolean);
+  if (shop.parking) notes.push('parking u blizini');
   if (list.estimated) notes.push('cena je procena, lanac ima tri cenovnika');
   if (daysOld(list.listed) > 7) notes.push(`cenovnik od ${date(list.listed)}`);
   return el('details', { className: 'stop' },
@@ -258,7 +293,7 @@ function stop({ shop, lines }, i) {
       el('b', {}, whole(lines.reduce((s, l) => s + l.total, 0)))),
     lines.map(({ item, quote: q, total }) => {
       const name = q.product !== undefined ? catalog.products[q.product][0] : item.name;
-      const small = [`${item.qty} × ${din(q.price)}`];
+      const small = [q.packs ? `${q.packs} × ${q.grams} g po ${din(q.price)}` : `${amount(item.qty)}${item.kg ? ' kg' : ''} × ${din(q.price)}`];
       if (item.members) small.push(q.product !== undefined ? `za: ${item.name}` : `prosek, ${count(q.brands, 'proizvod', 'proizvoda', 'proizvoda')}`);
       return el('div', { className: 'line' },
         el('span', {}, name, el('small', {}, small.join(' · ')),
@@ -267,11 +302,11 @@ function stop({ shop, lines }, i) {
     }));
 }
 
-for (const id of ['fuelPerKm', 'hourValue', 'minutesPerStop']) {
+for (const [id, least] of [['fuelPerKm', 0], ['minutesPerStop', MIN_MINUTES]]) {
   $(id).value = state.settings[id] ?? DEFAULTS[id];
   $(id).onchange = e => {
     const v = parseFloat(e.target.value);
-    if (v >= 0) state.settings[id] = v; else delete state.settings[id];
+    if (v >= 0) state.settings[id] = Math.max(least, v); else delete state.settings[id];
     e.target.value = state.settings[id] ?? DEFAULTS[id];
     save(); drawPlans();
   };
@@ -332,7 +367,7 @@ async function start() {
   const json = async f => { const r = await fetch(f); if (!r.ok) throw new Error(f); return r.json(); };
   const [c, s] = await Promise.all([json('data/catalog.json'), json('data/shops.json')]);
   catalog = c;
-  shops = s.map(([list, lat, lng, address, hours]) => ({ list, at: [lat, lng], address, hours }));
+  shops = s.map(([list, lat, lng, address, hours, marks]) => ({ list, at: [lat, lng], address, hours, large: !!(marks & 1), parking: !!(marks & 2) }));
   index = makeIndex(catalog);
   byKey = new Map(catalog.products.map((p, i) => [p[3], i]));
   const old = daysOld(catalog.date);

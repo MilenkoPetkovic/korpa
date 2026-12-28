@@ -2,11 +2,11 @@
 
 export const DEFAULTS = {
   fuelPerKm: 15,    // din; about 7 l per 100 km
-  hourValue: 600,   // din a shopper's hour is worth
-  minutesPerStop: 12,
+  minutesPerStop: 25,
   speedKmh: 25,     // town driving
   detour: 1.35,     // road distance compared with a straight line
 };
+export const MIN_MINUTES = 25;  // the least time a shop is counted for
 const MAX_STOPS = 3;       // Google Maps opens at most three stops on a phone
 const SHOPS_PER_LIST = 4;  // nearest shops of a chain considered
 
@@ -23,22 +23,29 @@ export function priceTable(rows, today) {
     [i, promo && until >= today ? { now: promo, regular, until } : { now: regular, regular }]));
 }
 
-// What one piece of an item costs in one price list; null when it is not sold there.
+// How many packs cover the wanted kilograms; a pack a hair too light (480 g for half a kilo) still counts.
+const packsFor = (kg, grams) => Math.max(1, Math.ceil(kg * 950 / grams));
+
+// What the wanted quantity of an item costs in one price list; null when it is not sold there.
+// Products compared per kilogram may come in packs (item.packs: product -> grams), bought whole.
 // basket "cheapest" takes the cheapest brand of a generic product, "average" the mean of all brands.
 export function quote(item, table, basket) {
+  const qty = item.qty ?? 1;
   if (item.product !== undefined) {
     const p = table.get(item.product);
-    return p ? { price: p.now, product: item.product, ...p } : null;
+    return p ? { price: p.now, total: p.now * qty, product: item.product, ...p } : null;
   }
   let sum = 0, n = 0, best = null;
   for (const i of item.members) {
     const p = table.get(i);
     if (!p) continue;
-    sum += p.now; n++;
-    if (!best || p.now < best.now) best = { product: i, ...p };
+    const grams = item.packs?.[i], packs = grams && packsFor(qty, grams);
+    const total = p.now * (packs || qty);
+    sum += total; n++;
+    if (!best || total < best.total) best = { product: i, total, price: p.now, ...(packs && { packs, grams }), ...p };
   }
   if (!n) return null;
-  return basket === 'average' ? { price: sum / n, brands: n } : { price: best.now, brands: n, ...best };
+  return basket === 'average' ? { price: sum / n / qty, total: sum / n, brands: n } : { brands: n, ...best };
 }
 
 function* combinations(list, size, from = 0, picked = []) {
@@ -66,10 +73,26 @@ function bestRoute(home, lists, near) {
   return best;
 }
 
+// The trip closest to being both the cheapest and the fastest, with cost and time weighing the same.
+export function balance(trips) {
+  const fewest = Math.min(...trips.map(t => t.missing.length));
+  const front = [];  // from fastest to slowest, each one cheaper than all faster ones
+  for (const t of trips.filter(t => t.missing.length === fewest).sort((a, b) => a.minutes - b.minutes || a.total - b.total)) {
+    if (!front.length || t.total < front.at(-1).total) front.push(t);
+  }
+  const fast = front[0], cheap = front.at(-1);
+  // 0 = best, 1 = worst. Small differences stay small: a full point takes at least a fifth of the cost, or one shop's time.
+  // Half the cost is always a full point, so one very expensive shop nearby cannot make the others look alike.
+  const money = Math.min(cheap.total / 2, Math.max(cheap.total / 5, fast.total - cheap.total)), time = Math.max(cheap.minutes - fast.minutes, MIN_MINUTES);
+  const score = t => Math.hypot((t.total - cheap.total) / money, (t.minutes - fast.minutes) / time);
+  return front.reduce((a, b) => score(b) < score(a) - 1e-9 ? b : a);  // a tie goes to the faster one
+}
+
 // items: [{key, qty, product} | {key, qty, members}], shops: [{list, at:[lat,lng], ...}] already in range
 // tables: Map(list -> priceTable). Returns {cheapest, simplest, balanced} or null.
 export function planTrips({ items, shops, tables, home, basket, settings = {} }) {
   const set = { ...DEFAULTS, ...settings };
+  set.minutesPerStop = Math.max(MIN_MINUTES, set.minutesPerStop);
   const near = new Map();
   for (const s of [...shops].sort((a, b) => kmBetween(home, a.at) - kmBetween(home, b.at))) {
     if (!tables.has(s.list)) continue;
@@ -90,11 +113,11 @@ export function planTrips({ items, shops, tables, home, basket, settings = {} })
         let from = null, q = null;
         for (const l of combo) {
           const c = quotes.get(l)[i];
-          if (c && (!q || c.price < q.price)) { q = c; from = l; }
+          if (c && (!q || c.total < q.total)) { q = c; from = l; }
         }
         if (!q) { missing.push(item); return; }
-        groceries += q.price * item.qty;
-        lines.get(from).push({ item, quote: q, total: q.price * item.qty });
+        groceries += q.total;
+        lines.get(from).push({ item, quote: q, total: q.total });
       });
       if ([...lines.values()].some(v => !v.length)) continue;  // a stop with nothing to buy
       const route = bestRoute(home, combo, near);
@@ -104,7 +127,6 @@ export function planTrips({ items, shops, tables, home, basket, settings = {} })
       trips.push({
         groceries, fuel, km, minutes, missing,
         total: groceries + fuel,
-        withTime: groceries + fuel + minutes / 60 * set.hourValue,
         stops: route.shops.map(shop => ({ shop, lines: lines.get(shop.list) })),
       });
     }
@@ -114,7 +136,7 @@ export function planTrips({ items, shops, tables, home, basket, settings = {} })
     (a.missing.length - b.missing.length || score(a) - score(b) || a.stops.length - b.stops.length || a.km - b.km) <= 0 ? a : b);
   return {
     simplest: pick(trips.filter(t => t.stops.length === 1), t => t.total),
-    balanced: pick(trips, t => t.withTime),
+    balanced: balance(trips),
     cheapest: pick(trips, t => t.total),
   };
 }

@@ -1,5 +1,5 @@
 // Fresh files when online, the last seen copy when not. Works offline after the first visit.
-const CACHE = 'korpa-2';
+const CACHE = 'korpa-3';
 const SHELL = ['./', 'style.css', 'app.js', 'planner.js', 'search.js', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'icons/icon-192.png', 'icons/icon.svg',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-ext-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2',
